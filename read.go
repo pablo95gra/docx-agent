@@ -532,7 +532,7 @@ func writeMarkdownBlocks(b *strings.Builder, blocks []Block) {
 	for _, bl := range blocks {
 		switch bl.Type {
 		case "heading":
-			b.WriteString(strings.Repeat("#", max(bl.Level, 1)) + " " + mdInline(bl.Text, bl.Runs) + "\n\n")
+			b.WriteString(strings.Repeat("#", maxInt(bl.Level, 1)) + " " + mdInline(bl.Text, bl.Runs) + "\n\n")
 		case "paragraph":
 			s := mdInline(bl.Text, bl.Runs)
 			if strings.EqualFold(bl.StyleName, "Title") {
@@ -573,7 +573,7 @@ func writeMarkdownBlocks(b *strings.Builder, blocks []Block) {
 					b.WriteString("|")
 					n := 0
 					for _, c := range row {
-						n += max(c.Colspan, 1)
+						n += maxInt(c.Colspan, 1)
 					}
 					b.WriteString(strings.Repeat(" --- |", n) + "\n")
 				}

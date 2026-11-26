@@ -39,7 +39,7 @@ func (d *Doc) blockXML(bl Block, width int) (string, error) {
 		} else if bl.Style != "" {
 			style = d.resolveStyle(bl.Style, "paragraph")
 		} else {
-			style = d.headingStyle(max(bl.Level, 1))
+			style = d.headingStyle(maxInt(bl.Level, 1))
 		}
 		return d.paragraphXML(bl, style, width)
 	case "list", "bullets", "numbered":
@@ -303,9 +303,9 @@ func (d *Doc) tableXML(bl Block, width int) (string, error) {
 	for _, row := range bl.Rows {
 		n := 0
 		for _, c := range row {
-			n += max(c.Colspan, 1)
+			n += maxInt(c.Colspan, 1)
 		}
-		ncols = max(ncols, n)
+		ncols = maxInt(ncols, n)
 	}
 	cols := make([]int, ncols)
 	if len(bl.Widths) > 0 {
@@ -324,7 +324,7 @@ func (d *Doc) tableXML(bl Block, width int) (string, error) {
 		}
 		for i := range cols {
 			if cols[i] == 0 {
-				cols[i] = max((width-used)/max(free, 1), 567)
+				cols[i] = maxInt((width-used)/maxInt(free, 1), 567)
 			}
 		}
 	} else {
@@ -365,7 +365,7 @@ func (d *Doc) tableXML(bl Block, width int) (string, error) {
 		}
 		col := 0
 		for _, c := range row {
-			span := max(c.Colspan, 1)
+			span := maxInt(c.Colspan, 1)
 			cw := 0
 			for k := col; k < col+span && k < ncols; k++ {
 				cw += cols[k]
@@ -619,4 +619,12 @@ func createDoc(spec *Spec, template, baseDir string) (*Doc, error) {
 		return nil, err
 	}
 	return d, nil
+}
+
+// maxInt is used instead of the max builtin to keep compatibility with Go < 1.21.
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
