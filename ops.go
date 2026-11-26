@@ -33,6 +33,9 @@ func parseSpec(data []byte) (*Spec, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&strict); err != nil {
+		if len(spec.Blocks) == 0 && len(spec.Styles) == 0 {
+			return nil, fmt.Errorf("%v: the content must be in \"blocks\", e.g. {\"blocks\":[{\"type\":\"paragraph\",\"text\":\"Hello\"}]} (run 'docx-agent schema' for the format)", err)
+		}
 		spec.warnings = append(spec.warnings, "ignored: "+err.Error())
 	}
 	return &spec, nil
