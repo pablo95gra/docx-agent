@@ -24,7 +24,7 @@ Récupérez le binaire de votre plateforme (dans `dist/` après compilation, ou 
 | Linux ARM | `docx-agent-linux-arm64` |
 | macOS | `docx-agent-darwin-arm64` / `-amd64` |
 
-Pour compiler vous-même (Go ≥ 1.18) :
+Pour compiler vous-même (Go ≥ 1.15) :
 
 ```bash
 ./build.sh

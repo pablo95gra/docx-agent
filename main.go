@@ -5,7 +5,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"io"
+	"io/ioutil"
 	"os"
 	"strings"
 )
@@ -74,12 +74,12 @@ func (a *args) get(names ...string) string {
 }
 
 func fail(err error) {
-	b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
+	b, _ := json.Marshal(map[string]interface{}{"ok": false, "error": err.Error()})
 	fmt.Println(string(b))
 	os.Exit(1)
 }
 
-func printJSON(v any) {
+func printJSON(v interface{}) {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		fail(err)
@@ -95,10 +95,10 @@ func readSpec(a *args) (*Spec, string, error) {
 	case a.get("json") != "":
 		data = []byte(a.get("json"))
 	case a.get("spec") != "" && a.get("spec") != "-":
-		data, err = os.ReadFile(a.get("spec"))
+		data, err = ioutil.ReadFile(a.get("spec"))
 		baseDir = absDir(a.get("spec"))
 	default:
-		data, err = io.ReadAll(os.Stdin)
+		data, err = ioutil.ReadAll(os.Stdin)
 	}
 	if err != nil {
 		return nil, "", err

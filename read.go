@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io/ioutil"
 	"math"
 	"os"
 	"path"
@@ -390,7 +391,7 @@ func (r *reader) image(n *Node) *Block {
 					ext := path.Ext(target)
 					out = filepath.Join(r.imagesDir, fmt.Sprintf("%s_%d%s", strings.TrimSuffix(path.Base(target), ext), i, ext))
 				}
-				if err := os.WriteFile(out, data, 0o644); err == nil {
+				if err := ioutil.WriteFile(out, data, 0o644); err == nil {
 					if abs, err := filepath.Abs(out); err == nil {
 						out = abs
 					}

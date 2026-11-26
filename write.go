@@ -8,6 +8,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io/ioutil"
 	"math"
 	"os"
 	"path/filepath"
@@ -473,7 +474,7 @@ func (d *Doc) loadImage(bl Block) ([]byte, error) {
 			p = filepath.Join(d.baseDir, p)
 		}
 	}
-	return os.ReadFile(p)
+	return ioutil.ReadFile(p)
 }
 
 func (d *Doc) imageRunXML(bl Block, maxWidth int) (string, error) {

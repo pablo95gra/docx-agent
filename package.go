@@ -4,7 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
-	"io"
+	"io/ioutil"
 	"os"
 	"path"
 	"path/filepath"
@@ -49,7 +49,7 @@ type Package struct {
 }
 
 func openPackage(p string) (*Package, error) {
-	data, err := os.ReadFile(p)
+	data, err := ioutil.ReadFile(p)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func openPackage(p string) (*Package, error) {
 		if err != nil {
 			return nil, err
 		}
-		b, err := io.ReadAll(rc)
+		b, err := ioutil.ReadAll(rc)
 		rc.Close()
 		if err != nil {
 			return nil, err
@@ -117,12 +117,12 @@ func (p *Package) save(out string) error {
 		}
 	}
 	tmp := out + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
+	if err := ioutil.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, out); err != nil {
 		os.Remove(tmp)
-		return os.WriteFile(out, buf.Bytes(), 0o644)
+		return ioutil.WriteFile(out, buf.Bytes(), 0o644)
 	}
 	return nil
 }
@@ -164,7 +164,7 @@ type Doc struct {
 	warned   map[string]bool
 }
 
-func (d *Doc) warn(format string, a ...any) {
+func (d *Doc) warn(format string, a ...interface{}) {
 	msg := fmt.Sprintf(format, a...)
 	if d.warned == nil {
 		d.warned = map[string]bool{}

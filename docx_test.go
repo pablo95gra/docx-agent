@@ -7,7 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"os"
+	"io/ioutil"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -136,7 +136,7 @@ func TestTemplateKeepsStyles(t *testing.T) {
 
 func TestLegacyDocRejected(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "x.doc")
-	os.WriteFile(p, []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0}, 0o644)
+	ioutil.WriteFile(p, []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0}, 0o644)
 	if _, err := loadDoc(p); err == nil || !strings.Contains(err.Error(), "legacy") {
 		t.Fatalf("expected legacy error, got %v", err)
 	}

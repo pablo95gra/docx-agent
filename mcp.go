@@ -22,48 +22,50 @@ type rpcErr struct {
 	Message string `json:"message"`
 }
 
-func obj(props map[string]any, required ...string) map[string]any {
-	m := map[string]any{"type": "object", "properties": props}
+func obj(props map[string]interface{}, required ...string) map[string]interface{} {
+	m := map[string]interface{}{"type": "object", "properties": props}
 	if len(required) > 0 {
 		m["required"] = required
 	}
 	return m
 }
 
-func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+func str(desc string) map[string]interface{} {
+	return map[string]interface{}{"type": "string", "description": desc}
+}
 
-var documentSchema = map[string]any{
+var documentSchema = map[string]interface{}{
 	"type":        "object",
 	"description": "Document spec: {properties?, page?, styles?, blocks:[...]}. See the docx_schema tool for the full format.",
-	"properties": map[string]any{
-		"blocks": map[string]any{"type": "array", "items": map[string]any{"type": "object"},
+	"properties": map[string]interface{}{
+		"blocks": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "object"},
 			"description": "Blocks: heading, title, paragraph, list, table, image, pagebreak."},
-		"styles":     map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "Custom style definitions."},
-		"properties": map[string]any{"type": "object", "description": "{title, author, subject}"},
-		"page":       map[string]any{"type": "object", "description": "{size, orientation, margin} (create only)"},
+		"styles":     map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "object"}, "description": "Custom style definitions."},
+		"properties": map[string]interface{}{"type": "object", "description": "{title, author, subject}"},
+		"page":       map[string]interface{}{"type": "object", "description": "{size, orientation, margin} (create only)"},
 	},
 	"required": []string{"blocks"},
 }
 
-func mcpTools() []map[string]any {
-	return []map[string]any{
+func mcpTools() []map[string]interface{} {
+	return []map[string]interface{}{
 		{"name": "docx_read", "description": "Read a Word .docx file. Returns its content as structured JSON (headings, paragraphs with styles and run formatting, lists, tables, images), or as Markdown/plain text. The JSON uses the same format as docx_create, so it can be modified and written back.",
-			"inputSchema": obj(map[string]any{
+			"inputSchema": obj(map[string]interface{}{
 				"path":           str("Path of the .docx file"),
-				"format":         map[string]any{"type": "string", "enum": []string{"json", "markdown", "text"}, "description": "Output format (default json)"},
+				"format":         map[string]interface{}{"type": "string", "enum": []string{"json", "markdown", "text"}, "description": "Output format (default json)"},
 				"images_dir":     str("Optional directory where embedded images are extracted (their paths are then returned)"),
-				"include_styles": map[string]any{"type": "boolean", "description": "Also return the list of styles defined in the document"},
+				"include_styles": map[string]interface{}{"type": "boolean", "description": "Also return the list of styles defined in the document"},
 			}, "path")},
 		{"name": "docx_list_styles", "description": "List the styles (id, name, type) available in a .docx file or template.",
-			"inputSchema": obj(map[string]any{"path": str("Path of the .docx file")}, "path")},
+			"inputSchema": obj(map[string]interface{}{"path": str("Path of the .docx file")}, "path")},
 		{"name": "docx_create", "description": "Create a new .docx file from a JSON document spec, optionally using an existing .docx/.dotx as template (its styles, page setup, headers and footers are kept).\n\n" + schemaDoc,
-			"inputSchema": obj(map[string]any{
+			"inputSchema": obj(map[string]interface{}{
 				"path":     str("Output .docx path"),
 				"document": documentSchema,
 				"template": str("Optional .docx/.dotx template path"),
 			}, "path", "document")},
 		{"name": "docx_append", "description": "Insert content (same block format as docx_create) into an existing .docx: at the end by default, or after/before the first paragraph or table containing a given text. Existing content and formatting are preserved.",
-			"inputSchema": obj(map[string]any{
+			"inputSchema": obj(map[string]interface{}{
 				"path":     str("Existing .docx path"),
 				"document": documentSchema,
 				"after":    str("Insert after the first paragraph/table containing this text"),
@@ -71,21 +73,21 @@ func mcpTools() []map[string]any {
 				"output":   str("Optional output path (default: modify in place)"),
 			}, "path", "document")},
 		{"name": "docx_replace", "description": "Find and replace text in a .docx (body, tables, headers, footers, notes), keeping formatting, even when the text is split across runs. Ideal for filling templates with {{placeholders}}.",
-			"inputSchema": obj(map[string]any{
+			"inputSchema": obj(map[string]interface{}{
 				"path": str("Existing .docx path"),
-				"replacements": map[string]any{"type": "array", "description": "List of {find, replace}",
-					"items": obj(map[string]any{"find": str("Text to find"), "replace": str("Replacement text")}, "find", "replace")},
+				"replacements": map[string]interface{}{"type": "array", "description": "List of {find, replace}",
+					"items": obj(map[string]interface{}{"find": str("Text to find"), "replace": str("Replacement text")}, "find", "replace")},
 				"output": str("Optional output path (default: modify in place)"),
 			}, "path", "replacements")},
 		{"name": "docx_delete", "description": "Delete the first (or all) top-level paragraphs/tables containing a text.",
-			"inputSchema": obj(map[string]any{
+			"inputSchema": obj(map[string]interface{}{
 				"path":   str("Existing .docx path"),
 				"text":   str("Text contained in the paragraph(s)/table(s) to delete"),
-				"all":    map[string]any{"type": "boolean", "description": "Delete all matches (default: first only)"},
+				"all":    map[string]interface{}{"type": "boolean", "description": "Delete all matches (default: first only)"},
 				"output": str("Optional output path (default: modify in place)"),
 			}, "path", "text")},
 		{"name": "docx_schema", "description": "Return the full documentation of the JSON document format.",
-			"inputSchema": obj(map[string]any{})},
+			"inputSchema": obj(map[string]interface{}{})},
 	}
 }
 
@@ -124,7 +126,7 @@ func callTool(name string, raw json.RawMessage) (string, error) {
 		}
 		return parseSpec(doc)
 	}
-	toJSON := func(v any, err error) (string, error) {
+	toJSON := func(v interface{}, err error) (string, error) {
 		if err != nil {
 			return "", err
 		}
@@ -169,8 +171,8 @@ func runMCP(in io.Reader, out io.Writer) error {
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 1024*1024), 512*1024*1024)
 	w := bufio.NewWriter(out)
-	send := func(id json.RawMessage, result any, e *rpcErr) {
-		m := map[string]any{"jsonrpc": "2.0", "id": id}
+	send := func(id json.RawMessage, result interface{}, e *rpcErr) {
+		m := map[string]interface{}{"jsonrpc": "2.0", "id": id}
 		if e != nil {
 			m["error"] = e
 		} else {
@@ -202,16 +204,16 @@ func runMCP(in io.Reader, out io.Writer) error {
 			if pv == "" {
 				pv = "2025-06-18"
 			}
-			send(msg.ID, map[string]any{
+			send(msg.ID, map[string]interface{}{
 				"protocolVersion": pv,
-				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": "docx-agent", "version": version},
+				"capabilities":    map[string]interface{}{"tools": map[string]interface{}{}},
+				"serverInfo":      map[string]interface{}{"name": "docx-agent", "version": version},
 				"instructions":    "Tools to read and write Word .docx files. Use docx_read to inspect a document (format=markdown for a compact view), docx_create/docx_append with the JSON block format (see docx_schema), docx_replace to fill templates.",
 			}, nil)
 		case "ping":
-			send(msg.ID, map[string]any{}, nil)
+			send(msg.ID, map[string]interface{}{}, nil)
 		case "tools/list":
-			send(msg.ID, map[string]any{"tools": mcpTools()}, nil)
+			send(msg.ID, map[string]interface{}{"tools": mcpTools()}, nil)
 		case "tools/call":
 			var p struct {
 				Name      string          `json:"name"`
@@ -226,7 +228,7 @@ func runMCP(in io.Reader, out io.Writer) error {
 			if err != nil {
 				text, isErr = "Error: "+err.Error(), true
 			}
-			send(msg.ID, map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": isErr}, nil)
+			send(msg.ID, map[string]interface{}{"content": []map[string]interface{}{{"type": "text", "text": text}}, "isError": isErr}, nil)
 		default:
 			if isRequest {
 				send(msg.ID, nil, &rpcErr{-32601, "method not found: " + msg.Method})

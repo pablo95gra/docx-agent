@@ -1,3 +1,3 @@
 module docx-agent
 
-go 1.18
+go 1.15
