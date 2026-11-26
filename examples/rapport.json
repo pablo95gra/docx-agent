@@ -1,0 +1,20 @@
+{
+ "properties": {"title": "Rapport test", "author": "Agent"},
+ "styles": [{"name":"Important","color":"C00000","bold":true,"shading":"FFF2CC","spaceAfter":6},
+            {"name":"Accent","type":"character","color":"7030A0","italic":true}],
+ "blocks": [
+  {"type":"title","text":"Rapport trimestriel"},
+  {"type":"heading","level":1,"text":"1. Introduction"},
+  {"type":"paragraph","align":"justify","runs":[{"text":"Texte en "},{"text":"gras","bold":true},{"text":", "},{"text":"italique","italic":true},{"text":", style perso","style":"Accent"},{"text":" et un "},{"text":"lien","link":"https://example.com"},{"text":"."}]},
+  {"type":"paragraph","style":"Important","text":"Paragraphe au style personnalisé."},
+  {"type":"heading","level":2,"text":"Liste"},
+  {"type":"list","items":["Un","Deux",{"text":"Sous-élément","level":1}]},
+  {"type":"list","ordered":true,"items":["Premier","Second"]},
+  {"type":"heading","level":2,"text":"Tableau"},
+  {"type":"table","header":true,"headerShading":"D9E2F3","widths":[4,8,4],"rows":[["Nom","Description","Qté"],["A",{"text":"cellule grasse","bold":true,"shading":"FFF2CC"},"3"],[{"text":"fusion 2 colonnes","colspan":2},"x"],["img",{"blocks":[{"type":"image","path":"red.jpg","width":1}]},"y"]]},
+  {"type":"image","path":"chart.png","width":12,"align":"center","caption":"Figure 1 - Graphique","alt":"barres"},
+  {"type":"pagebreak"},
+  {"type":"paragraph","style":"Quote","text":"Une citation\nsur deux lignes"},
+  {"type":"paragraph","text":"Fin {{NOM}} et {{DATE}}."}
+ ]
+}
