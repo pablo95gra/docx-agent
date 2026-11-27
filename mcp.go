@@ -47,6 +47,27 @@ var documentSchema = map[string]interface{}{
 	"required": []string{"blocks"},
 }
 
+var trackProp = map[string]interface{}{"type": "boolean", "description": "Record the changes as Word tracked changes, so a human can accept or reject each one in Word (recommended when correcting a document)"}
+var authorProp = str("Author name shown on tracked changes and comments (default \"docx-agent\")")
+
+const editDoc = `Apply targeted corrections to an existing .docx, keeping everything else (styles, tables, images, headers, footers, layout) untouched. Target blocks with the "id" given by docx_read (use format=markdown with with_ids=true, or the "id" field of the JSON). All targets refer to the document as it was read, even when several edits are applied in one call.
+
+EDIT OPERATIONS (field "edits": array, applied in order)
+  {"op":"set_text", "block":3, "text":"corrected paragraph text"}
+       rewrites a paragraph/heading; only the words that differ are changed, so the
+       formatting of unchanged text (bold, links, fields, images) is kept.
+       For a list item add "item":N (0-based). "runs":[...] instead of "text" sets explicit formatting.
+  {"op":"set_cell", "block":5, "row":2, "col":1, "text":"new value"}   (0-based; row 0 = first row)
+  {"op":"insert_row", "block":5, "row":2, "position":"after", "cells":["a","b","c"]}
+       the new row copies the formatting of row "row" (default: last row)
+  {"op":"delete_row", "block":5, "row":3}
+  {"op":"delete", "block":4}                 (paragraph, table, image, whole list, or list "item")
+  {"op":"insert", "block":4, "position":"after|before", "blocks":[ ...blocks as in docx_create... ]}
+  {"op":"set_style", "block":4, "style":"Heading 2"}
+  {"op":"comment", "block":4, "text":"Comment for the reviewer", "anchor":"optional exact text to highlight"}
+  {"op":"replace", "find":"old term", "replace":"new term"}   (whole document, incl. headers/footers)
+"match":"some text" can be used instead of "block" to target the first block containing that text.`
+
 func mcpTools() []map[string]interface{} {
 	return []map[string]interface{}{
 		{"name": "docx_read", "description": "Read a Word .docx file. Returns its content as structured JSON (headings, paragraphs with styles and run formatting, lists, tables, images), or as Markdown/plain text. The JSON uses the same format as docx_create, so it can be modified and written back.",
@@ -55,6 +76,7 @@ func mcpTools() []map[string]interface{} {
 				"format":         map[string]interface{}{"type": "string", "enum": []string{"json", "markdown", "text"}, "description": "Output format (default json)"},
 				"images_dir":     str("Optional directory where embedded images are extracted (their paths are then returned)"),
 				"include_styles": map[string]interface{}{"type": "boolean", "description": "Also return the list of styles defined in the document"},
+				"with_ids":       map[string]interface{}{"type": "boolean", "description": "Prefix blocks with their [#id] in markdown/text output (needed to target docx_edit / comments)"},
 			}, "path")},
 		{"name": "docx_list_styles", "description": "List the styles (id, name, type) available in a .docx file or template.",
 			"inputSchema": obj(map[string]interface{}{"path": str("Path of the .docx file")}, "path")},
@@ -66,27 +88,41 @@ func mcpTools() []map[string]interface{} {
 			}, "path", "document")},
 		{"name": "docx_append", "description": "Insert content (same block format as docx_create) into an existing .docx: at the end by default, or after/before the first paragraph or table containing a given text. Existing content and formatting are preserved.",
 			"inputSchema": obj(map[string]interface{}{
-				"path":     str("Existing .docx path"),
-				"document": documentSchema,
-				"after":    str("Insert after the first paragraph/table containing this text"),
-				"before":   str("Insert before the first paragraph/table containing this text"),
-				"output":   str("Optional output path (default: modify in place)"),
+				"path":          str("Existing .docx path"),
+				"document":      documentSchema,
+				"after":         str("Insert after the first paragraph/table containing this text"),
+				"before":        str("Insert before the first paragraph/table containing this text"),
+				"output":        str("Optional output path (default: modify in place)"),
+				"track_changes": trackProp,
+				"author":        authorProp,
 			}, "path", "document")},
 		{"name": "docx_replace", "description": "Find and replace text in a .docx (body, tables, headers, footers, notes), keeping formatting, even when the text is split across runs. Ideal for filling templates with {{placeholders}}.",
 			"inputSchema": obj(map[string]interface{}{
 				"path": str("Existing .docx path"),
 				"replacements": map[string]interface{}{"type": "array", "description": "List of {find, replace}",
 					"items": obj(map[string]interface{}{"find": str("Text to find"), "replace": str("Replacement text")}, "find", "replace")},
-				"output": str("Optional output path (default: modify in place)"),
+				"output":        str("Optional output path (default: modify in place)"),
+				"track_changes": trackProp,
+				"author":        authorProp,
 			}, "path", "replacements")},
 		{"name": "docx_delete", "description": "Delete the first (or all) top-level paragraphs/tables containing a text.",
 			"inputSchema": obj(map[string]interface{}{
-				"path":   str("Existing .docx path"),
-				"text":   str("Text contained in the paragraph(s)/table(s) to delete"),
-				"all":    map[string]interface{}{"type": "boolean", "description": "Delete all matches (default: first only)"},
-				"output": str("Optional output path (default: modify in place)"),
+				"path":          str("Existing .docx path"),
+				"text":          str("Text contained in the paragraph(s)/table(s) to delete"),
+				"all":           map[string]interface{}{"type": "boolean", "description": "Delete all matches (default: first only)"},
+				"output":        str("Optional output path (default: modify in place)"),
+				"track_changes": trackProp,
+				"author":        authorProp,
 			}, "path", "text")},
-		{"name": "docx_schema", "description": "Return the full documentation of the JSON document format.",
+		{"name": "docx_edit", "description": editDoc,
+			"inputSchema": obj(map[string]interface{}{
+				"path":          str("Existing .docx path"),
+				"edits":         map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "object"}, "description": "Edit operations (see tool description)"},
+				"output":        str("Optional output path (default: modify in place). Recommended: write a corrected copy."),
+				"track_changes": trackProp,
+				"author":        authorProp,
+			}, "path", "edits")},
+		{"name": "docx_schema", "description": "Return the full documentation of the JSON document format and of the edit operations.",
 			"inputSchema": obj(map[string]interface{}{})},
 	}
 }
@@ -103,6 +139,10 @@ func callTool(name string, raw json.RawMessage) (string, error) {
 		Before        string          `json:"before"`
 		Output        string          `json:"output"`
 		Text          string          `json:"text"`
+		WithIDs       bool            `json:"with_ids"`
+		TrackChanges  bool            `json:"track_changes"`
+		Author        string          `json:"author"`
+		Edits         json.RawMessage `json:"edits"`
 		All           bool            `json:"all"`
 		Replacements  []struct {
 			Find    string `json:"find"`
@@ -135,7 +175,7 @@ func callTool(name string, raw json.RawMessage) (string, error) {
 	}
 	switch name {
 	case "docx_read":
-		return opRead(p.Path, p.Format, p.ImagesDir, p.IncludeStyles)
+		return opRead(p.Path, p.Format, p.ImagesDir, p.IncludeStyles, p.WithIDs)
 	case "docx_list_styles":
 		return toJSON(opStyles(p.Path))
 	case "docx_create":
@@ -149,7 +189,7 @@ func callTool(name string, raw json.RawMessage) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return toJSON(opAppend(p.Path, p.Output, s, p.After, p.Before, absDir("")))
+		return toJSON(opAppend(p.Path, p.Output, s, p.After, p.Before, absDir(""), RevOpts{p.TrackChanges, p.Author}))
 	case "docx_replace":
 		var pairs [][2]string
 		for _, r := range p.Replacements {
@@ -158,11 +198,25 @@ func callTool(name string, raw json.RawMessage) (string, error) {
 		if len(pairs) == 0 {
 			return "", fmt.Errorf("'replacements' is required")
 		}
-		return toJSON(opReplace(p.Path, p.Output, pairs))
+		return toJSON(opReplace(p.Path, p.Output, pairs, RevOpts{p.TrackChanges, p.Author}))
 	case "docx_delete":
-		return toJSON(opDelete(p.Path, p.Output, p.Text, p.All))
+		return toJSON(opDelete(p.Path, p.Output, p.Text, p.All, RevOpts{p.TrackChanges, p.Author}))
+	case "docx_edit":
+		edits := p.Edits
+		var s string
+		if json.Unmarshal(edits, &s) == nil {
+			edits = json.RawMessage(s)
+		}
+		if len(edits) == 0 {
+			return "", fmt.Errorf("'edits' is required")
+		}
+		spec, err := parseEditSpec(edits)
+		if err != nil {
+			return "", err
+		}
+		return toJSON(opEdit(p.Path, p.Output, spec, RevOpts{p.TrackChanges, p.Author}, absDir("")))
 	case "docx_schema":
-		return schemaDoc, nil
+		return schemaDoc + "\n" + editDoc + "\n", nil
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
 }
@@ -208,7 +262,7 @@ func runMCP(in io.Reader, out io.Writer) error {
 				"protocolVersion": pv,
 				"capabilities":    map[string]interface{}{"tools": map[string]interface{}{}},
 				"serverInfo":      map[string]interface{}{"name": "docx-agent", "version": version},
-				"instructions":    "Tools to read and write Word .docx files. Use docx_read to inspect a document (format=markdown for a compact view), docx_create/docx_append with the JSON block format (see docx_schema), docx_replace to fill templates.",
+				"instructions":    "Tools to read and write Word .docx files. Use docx_read to inspect a document (format=markdown for a compact view, with_ids=true to get block ids), docx_create/docx_append with the JSON block format (see docx_schema), docx_replace to fill templates, docx_edit for targeted corrections (prefer track_changes=true and an output copy so a human can review the changes in Word).",
 			}, nil)
 		case "ping":
 			send(msg.ID, map[string]interface{}{}, nil)

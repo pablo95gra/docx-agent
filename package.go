@@ -162,6 +162,14 @@ type Doc struct {
 	baseDir  string
 	warnings []string
 	warned   map[string]bool
+
+	// revisions & comments
+	track     bool
+	author    string
+	revDate   string
+	nextAnnot int
+	comments  *Node
+	commentsP string
 }
 
 func (d *Doc) warn(format string, a ...interface{}) {
@@ -231,6 +239,8 @@ func docFromPackage(pkg *Package) (*Doc, error) {
 			d.stylesP = target
 		case relNumbering:
 			d.numberP = target
+		case relComments:
+			d.commentsP = target
 		}
 	}
 	if d.stylesP != "" && pkg.has(d.stylesP) {
@@ -243,6 +253,12 @@ func docFromPackage(pkg *Package) (*Doc, error) {
 			return nil, fmt.Errorf("%s: %v", d.numberP, err)
 		}
 	}
+	if d.commentsP != "" && pkg.has(d.commentsP) {
+		if d.comments, err = parseXML(pkg.get(d.commentsP)); err != nil {
+			return nil, fmt.Errorf("%s: %v", d.commentsP, err)
+		}
+	}
+	d.setRevisionMode(false, "")
 	for _, dp := range d.doc.FindAll("docPr") {
 		if n, err := strconv.Atoi(dp.Attr("id")); err == nil && n >= d.nextDocPr {
 			d.nextDocPr = n + 1
@@ -259,6 +275,9 @@ func (d *Doc) save(out string) error {
 	}
 	if d.numbering != nil {
 		d.pkg.set(d.numberP, d.numbering.Bytes())
+	}
+	if d.comments != nil {
+		d.pkg.set(d.commentsP, d.comments.Bytes())
 	}
 	d.pkg.set("[Content_Types].xml", d.ct.Bytes())
 	return d.pkg.save(out)

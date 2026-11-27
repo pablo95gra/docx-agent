@@ -13,6 +13,8 @@ type OpResult struct {
 	File         string   `json:"file"`
 	Replacements *int     `json:"replacements,omitempty"`
 	Deleted      *int     `json:"deleted,omitempty"`
+	Applied      *int     `json:"applied,omitempty"`
+	TrackChanges bool     `json:"trackChanges,omitempty"`
 	Warnings     []string `json:"warnings,omitempty"`
 }
 
@@ -41,7 +43,14 @@ func parseSpec(data []byte) (*Spec, error) {
 	return &spec, nil
 }
 
-func opRead(file, format, imagesDir string, withStyles bool) (string, error) {
+// RevOpts controls tracked changes (revision marks) and the author of
+// revisions and comments.
+type RevOpts struct {
+	Track  bool
+	Author string
+}
+
+func opRead(file, format, imagesDir string, withStyles, ids bool) (string, error) {
 	d, err := loadDoc(file)
 	if err != nil {
 		return "", err
@@ -57,9 +66,9 @@ func opRead(file, format, imagesDir string, withStyles bool) (string, error) {
 		b, err := json.MarshalIndent(res, "", "  ")
 		return string(b), err
 	case "markdown", "md":
-		return toMarkdown(res), nil
+		return toMarkdown(res, ids), nil
 	case "text", "txt":
-		return toText(res), nil
+		return toText(res, ids), nil
 	}
 	return "", fmt.Errorf("unknown format %q (json, markdown, text)", format)
 }
@@ -86,11 +95,12 @@ func opCreate(out string, spec *Spec, template, baseDir string) (*OpResult, erro
 	return &OpResult{OK: true, File: out, Warnings: append(spec.warnings, d.warnings...)}, nil
 }
 
-func opAppend(file, out string, spec *Spec, after, before, baseDir string) (*OpResult, error) {
+func opAppend(file, out string, spec *Spec, after, before, baseDir string, rev RevOpts) (*OpResult, error) {
 	d, err := loadDoc(file)
 	if err != nil {
 		return nil, err
 	}
+	d.setRevisionMode(rev.Track, rev.Author)
 	d.baseDir = baseDir
 	var a, b *Node
 	if after != "" {
@@ -115,14 +125,15 @@ func opAppend(file, out string, spec *Spec, after, before, baseDir string) (*OpR
 	if err := d.save(out); err != nil {
 		return nil, err
 	}
-	return &OpResult{OK: true, File: out, Warnings: append(spec.warnings, d.warnings...)}, nil
+	return &OpResult{OK: true, File: out, TrackChanges: rev.Track, Warnings: append(spec.warnings, d.warnings...)}, nil
 }
 
-func opReplace(file, out string, pairs [][2]string) (*OpResult, error) {
+func opReplace(file, out string, pairs [][2]string, rev RevOpts) (*OpResult, error) {
 	d, err := loadDoc(file)
 	if err != nil {
 		return nil, err
 	}
+	d.setRevisionMode(rev.Track, rev.Author)
 	total := 0
 	for _, p := range pairs {
 		n, err := d.replaceText(p[0], p[1])
@@ -140,14 +151,15 @@ func opReplace(file, out string, pairs [][2]string) (*OpResult, error) {
 	if err := d.save(out); err != nil {
 		return nil, err
 	}
-	return &OpResult{OK: true, File: out, Replacements: &total, Warnings: d.warnings}, nil
+	return &OpResult{OK: true, File: out, Replacements: &total, TrackChanges: rev.Track, Warnings: d.warnings}, nil
 }
 
-func opDelete(file, out, text string, all bool) (*OpResult, error) {
+func opDelete(file, out, text string, all bool, rev RevOpts) (*OpResult, error) {
 	d, err := loadDoc(file)
 	if err != nil {
 		return nil, err
 	}
+	d.setRevisionMode(rev.Track, rev.Author)
 	n := d.deleteBlocks(text, all)
 	if n == 0 {
 		d.warn("no paragraph or table containing %q", text)
@@ -158,7 +170,33 @@ func opDelete(file, out, text string, all bool) (*OpResult, error) {
 	if err := d.save(out); err != nil {
 		return nil, err
 	}
-	return &OpResult{OK: true, File: out, Deleted: &n, Warnings: d.warnings}, nil
+	return &OpResult{OK: true, File: out, Deleted: &n, TrackChanges: rev.Track, Warnings: d.warnings}, nil
+}
+
+func opEdit(file, out string, spec *EditSpec, rev RevOpts, baseDir string) (*OpResult, error) {
+	d, err := loadDoc(file)
+	if err != nil {
+		return nil, err
+	}
+	d.baseDir = baseDir
+	if spec.TrackChanges != nil && !rev.Track {
+		rev.Track = *spec.TrackChanges
+	}
+	if rev.Author == "" {
+		rev.Author = spec.Author
+	}
+	d.setRevisionMode(rev.Track, rev.Author)
+	n, err := d.applyEdits(spec)
+	if err != nil {
+		return nil, err
+	}
+	if out == "" {
+		out = file
+	}
+	if err := d.save(out); err != nil {
+		return nil, err
+	}
+	return &OpResult{OK: true, File: out, Applied: &n, TrackChanges: rev.Track, Warnings: d.warnings}, nil
 }
 
 func absDir(p string) string {

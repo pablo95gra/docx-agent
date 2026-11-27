@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/ioutil"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -15,15 +16,22 @@ var version = "dev"
 const usage = `docx-agent %s - read and write Word (.docx) files, for humans and AI agents.
 
 USAGE
-  docx-agent read <file.docx> [--format json|markdown|text] [--images-dir DIR] [--styles]
+  docx-agent read <file.docx> [--format json|markdown|text] [--ids] [--images-dir DIR] [--styles]
   docx-agent styles <file.docx>
   docx-agent create <out.docx> [--spec spec.json | --json '<json>' | stdin] [--template tpl.docx]
   docx-agent append <file.docx> [--spec ... | --json ... | stdin] [--after TEXT | --before TEXT] [-o out.docx]
+  docx-agent edit <file.docx> [--spec edits.json | --json ... | stdin] [-o out.docx]
   docx-agent replace <file.docx> --find TEXT --replace TEXT [--find ... --replace ...] [-o out.docx]
   docx-agent delete <file.docx> --text TEXT [--all] [-o out.docx]
+  docx-agent comment <file.docx> (--block ID | --match TEXT) --text COMMENT [--anchor TEXT] [-o out.docx]
   docx-agent schema            print the JSON document format
   docx-agent mcp               run as an MCP server (stdio) for AI agents
   docx-agent version
+
+Commands that modify a document (append, edit, replace, delete) accept
+  --track-changes   record changes as Word tracked changes (accept/reject in Word)
+  --author NAME     author of tracked changes and comments (default "docx-agent")
+Block ids for edit/comment are shown by: read --format markdown --ids (or "id" in JSON).
 
 Results of write commands are printed as JSON: {"ok":true,"file":...,"warnings":[...]}.
 Errors are printed as JSON on stdout ({"ok":false,"error":...}) with exit code 1.
@@ -87,7 +95,7 @@ func printJSON(v interface{}) {
 	fmt.Println(string(b))
 }
 
-func readSpec(a *args) (*Spec, string, error) {
+func readInput(a *args) ([]byte, string, error) {
 	var data []byte
 	var err error
 	baseDir := absDir("")
@@ -104,10 +112,22 @@ func readSpec(a *args) (*Spec, string, error) {
 		return nil, "", err
 	}
 	if len(strings.TrimSpace(string(data))) == 0 {
-		return nil, "", fmt.Errorf("no document spec given (use --spec FILE, --json '...' or stdin)")
+		return nil, "", fmt.Errorf("no JSON input given (use --spec FILE, --json '...' or stdin)")
+	}
+	return data, baseDir, nil
+}
+
+func readSpec(a *args) (*Spec, string, error) {
+	data, baseDir, err := readInput(a)
+	if err != nil {
+		return nil, "", err
 	}
 	spec, err := parseSpec(data)
 	return spec, baseDir, err
+}
+
+func revOpts(a *args) RevOpts {
+	return RevOpts{Track: a.bools["track-changes"] || a.bools["track"], Author: a.get("author")}
 }
 
 func needPos(a *args, n int, what string) {
@@ -124,7 +144,7 @@ func main() {
 	cmd := os.Args[1]
 	valued := map[string]bool{"format": true, "f": true, "images-dir": true, "spec": true, "json": true,
 		"template": true, "t": true, "after": true, "before": true, "o": true, "output": true,
-		"find": true, "replace": true, "text": true}
+		"find": true, "replace": true, "text": true, "author": true, "block": true, "match": true, "anchor": true, "item": true}
 	a, err := parseArgs(os.Args[2:], valued)
 	if err != nil {
 		fail(err)
@@ -132,7 +152,7 @@ func main() {
 	switch cmd {
 	case "read":
 		needPos(a, 1, "file.docx")
-		out, err := opRead(a.pos[0], a.get("format", "f"), a.get("images-dir"), a.bools["styles"])
+		out, err := opRead(a.pos[0], a.get("format", "f"), a.get("images-dir"), a.bools["styles"], a.bools["ids"])
 		if err != nil {
 			fail(err)
 		}
@@ -164,7 +184,7 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		res, err := opAppend(a.pos[0], a.get("o", "output"), spec, a.get("after"), a.get("before"), base)
+		res, err := opAppend(a.pos[0], a.get("o", "output"), spec, a.get("after"), a.get("before"), base, revOpts(a))
 		if err != nil {
 			fail(err)
 		}
@@ -179,7 +199,7 @@ func main() {
 		for i := range finds {
 			pairs = append(pairs, [2]string{finds[i], repls[i]})
 		}
-		res, err := opReplace(a.pos[0], a.get("o", "output"), pairs)
+		res, err := opReplace(a.pos[0], a.get("o", "output"), pairs, revOpts(a))
 		if err != nil {
 			fail(err)
 		}
@@ -189,13 +209,54 @@ func main() {
 		if a.get("text") == "" {
 			fail(fmt.Errorf("--text is required"))
 		}
-		res, err := opDelete(a.pos[0], a.get("o", "output"), a.get("text"), a.bools["all"])
+		res, err := opDelete(a.pos[0], a.get("o", "output"), a.get("text"), a.bools["all"], revOpts(a))
+		if err != nil {
+			fail(err)
+		}
+		printJSON(res)
+	case "edit":
+		needPos(a, 1, "file.docx")
+		data, base, err := readInput(a)
+		if err != nil {
+			fail(err)
+		}
+		spec, err := parseEditSpec(data)
+		if err != nil {
+			fail(err)
+		}
+		res, err := opEdit(a.pos[0], a.get("o", "output"), spec, revOpts(a), base)
+		if err != nil {
+			fail(err)
+		}
+		printJSON(res)
+	case "comment":
+		needPos(a, 1, "file.docx")
+		text := a.get("text")
+		if text == "" {
+			fail(fmt.Errorf("--text (the comment) is required"))
+		}
+		e := Edit{Op: "comment", Text: &text, Match: a.get("match"), Anchor: a.get("anchor")}
+		if s := a.get("block"); s != "" {
+			n, err := strconv.Atoi(s)
+			if err != nil {
+				fail(fmt.Errorf("--block must be a number"))
+			}
+			e.Block = &n
+		}
+		if s := a.get("item"); s != "" {
+			n, err := strconv.Atoi(s)
+			if err != nil {
+				fail(fmt.Errorf("--item must be a number"))
+			}
+			e.Item = &n
+		}
+		res, err := opEdit(a.pos[0], a.get("o", "output"), &EditSpec{Edits: []Edit{e}}, revOpts(a), absDir(""))
 		if err != nil {
 			fail(err)
 		}
 		printJSON(res)
 	case "schema":
-		fmt.Print(schemaDoc)
+		fmt.Print(schemaDoc + "\nEDIT FORMAT (docx-agent edit FILE --spec edits.json [--track-changes] [--author NAME])\n" + editDoc + "\n")
 	case "mcp":
 		if err := runMCP(os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)

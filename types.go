@@ -128,6 +128,11 @@ type Block struct {
 	Alt     string  `json:"alt,omitempty"`
 	Caption string  `json:"caption,omitempty"`
 	Media   string  `json:"media,omitempty"` // informational (read): part name in the package
+
+	// ID is the index of a top-level block in a read result, used to target edits.
+	ID *int `json:"id,omitempty"`
+
+	nodes []*Node // source XML nodes (read only)
 }
 
 type ListItem struct {
@@ -207,5 +212,16 @@ type ReadResult struct {
 	Headers    []string    `json:"headers,omitempty"`
 	Footers    []string    `json:"footers,omitempty"`
 	Styles     []StyleInfo `json:"styles,omitempty"`
-	Warnings   []string    `json:"warnings,omitempty"`
+	Comments   []Comment   `json:"comments,omitempty"`
+	// TrackedChanges counts pending tracked insertions/deletions (the text shown
+	// in blocks is the document as if all changes were accepted).
+	TrackedChanges int      `json:"trackedChanges,omitempty"`
+	Warnings       []string `json:"warnings,omitempty"`
+}
+
+type Comment struct {
+	ID     string `json:"id"`
+	Author string `json:"author,omitempty"`
+	Date   string `json:"date,omitempty"`
+	Text   string `json:"text"`
 }

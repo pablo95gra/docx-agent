@@ -81,9 +81,17 @@ func (d *Doc) replaceText(find, repl string) (int, error) {
 		return 0, fmt.Errorf("find text must not be empty")
 	}
 	count := 0
-	for _, p := range d.doc.FindAll("p") {
-		count += replaceInParagraph(p, find, repl)
+	replaceIn := func(root *Node) int {
+		if d.track {
+			return d.replaceTracked(root, find, repl)
+		}
+		c := 0
+		for _, p := range root.FindAll("p") {
+			c += replaceInParagraph(p, find, repl)
+		}
+		return c
 	}
+	count += replaceIn(d.doc)
 	for _, rel := range d.rels.Root().ChildrenNamed("Relationship") {
 		t := rel.Attr("Type")
 		if !(strings.HasSuffix(t, "/header") || strings.HasSuffix(t, "/footer") ||
@@ -95,11 +103,7 @@ func (d *Doc) replaceText(find, repl string) (int, error) {
 		if err != nil {
 			continue
 		}
-		c := 0
-		for _, p := range n.FindAll("p") {
-			c += replaceInParagraph(p, find, repl)
-		}
-		if c > 0 {
+		if c := replaceIn(n); c > 0 {
 			d.pkg.set(part, n.Bytes())
 			count += c
 		}
@@ -139,7 +143,7 @@ func (d *Doc) deleteBlocks(s string, all bool) int {
 		if c == nil {
 			return n
 		}
-		d.body().Remove(c)
+		d.deleteNode(c)
 		n++
 		if !all {
 			return n

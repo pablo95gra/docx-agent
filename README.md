@@ -5,7 +5,8 @@ Un binaire unique, **sans dépendance** (ni Word, ni LibreOffice, ni Python), po
 - **styles** : titres, styles du document ou d'un modèle, styles personnalisés (police, taille, couleur, gras, trame, espacements…), mise en forme caractère par caractère (gras, italique, souligné, couleur, surlignage, exposant, liens) ;
 - **tableaux** : ligne d'en-tête, largeurs de colonnes, fusion de cellules (horizontale et verticale), trame de fond, contenu imbriqué (listes, images, tableaux dans les cellules) ;
 - **images** : PNG, JPEG, GIF, BMP, depuis un fichier ou en base64, avec taille, alignement, texte alternatif et légende ; à la lecture, les images peuvent être extraites dans un dossier ;
-- **listes** à puces et numérotées, multi-niveaux, sauts de page, propriétés du document, format de page.
+- **listes** à puces et numérotées, multi-niveaux, sauts de page, propriétés du document, format de page ;
+- **corrections ciblées** d'un document existant (paragraphe, cellule, ligne de tableau, style…) qui ne modifient que les mots changés, avec option **suivi des modifications Word** et **commentaires**.
 
 Il fonctionne de deux façons :
 
@@ -33,15 +34,21 @@ Pour compiler vous-même (Go ≥ 1.15) :
 ## Commandes
 
 ```text
-docx-agent read <fichier.docx> [--format json|markdown|text] [--images-dir DOSSIER] [--styles]
+docx-agent read <fichier.docx> [--format json|markdown|text] [--ids] [--images-dir DOSSIER] [--styles]
 docx-agent styles <fichier.docx>
 docx-agent create <sortie.docx> [--spec spec.json | --json '<json>' | stdin] [--template modele.docx]
 docx-agent append <fichier.docx> [--spec ... | --json ...] [--after TEXTE | --before TEXTE] [-o sortie.docx]
+docx-agent edit <fichier.docx> [--spec edits.json | --json ...] [-o sortie.docx]
 docx-agent replace <fichier.docx> --find TEXTE --replace TEXTE [--find ... --replace ...] [-o sortie.docx]
 docx-agent delete <fichier.docx> --text TEXTE [--all] [-o sortie.docx]
-docx-agent schema      # documentation complète du format JSON (à donner à l'agent)
+docx-agent comment <fichier.docx> (--block ID | --match TEXTE) --text COMMENTAIRE [--anchor TEXTE] [-o sortie.docx]
+docx-agent schema      # documentation complète des formats JSON (à donner à l'agent)
 docx-agent mcp         # serveur MCP sur stdio
 ```
+
+Les commandes qui modifient un document (`append`, `edit`, `replace`, `delete`, `comment`) acceptent :
+- `--track-changes` : les modifications sont enregistrées en **suivi des modifications** Word (acceptables/refusables une par une dans Word) ;
+- `--author NOM` : auteur affiché sur les modifications et commentaires (par défaut `docx-agent`).
 
 Les commandes d'écriture répondent `{"ok": true, "file": "...", "warnings": [...]}`. En cas d'erreur : `{"ok": false, "error": "..."}` et code de sortie 1.
 
@@ -114,11 +121,69 @@ docx-agent delete rapport.docx --text "Paragraphe obsolète"
 
 Le reste du document (mise en page, en-têtes, pieds de page, styles, images existantes) est conservé tel quel.
 
+## Faire relire et corriger un document par une IA
+
+Exemple : un document de conception est relu par un agent qui corrige les erreurs ; vous validez ensuite chaque correction dans Word.
+
+**1. L'agent lit le document avec les identifiants de blocs :**
+
+```bash
+docx-agent read conception.docx --format markdown --ids
+```
+```text
+# [#1] 1. Architecture
+[#2] Le systeme est compose de trois modules : **API, moteur et interface**. Les données sont dans une base MySQL.
+[#3 list]
+- [item 0] Le module API expose des services REST.
+[#5 table]
+| Composant | Technologie | Responsable |
+| API | Python 3.8 | Equipe A |
+[#9] L'authentification utilise des mots de passe stockés en MD5.
+```
+
+**2. L'agent produit ses corrections (`corrections.json`) :**
+
+```json
+{"author": "Relecteur IA", "edits": [
+  {"op": "set_text", "block": 2, "text": "Le système est composé de trois modules : API, moteur et interface. Les données sont dans une base PostgreSQL."},
+  {"op": "set_cell", "block": 5, "row": 1, "col": 1, "text": "Python 3.12"},
+  {"op": "insert_row", "block": 5, "cells": ["Interface", "React", "Equipe C"]},
+  {"op": "comment", "block": 9, "anchor": "MD5", "text": "MD5 n'est pas sûr : utiliser Argon2id."},
+  {"op": "insert", "block": 9, "blocks": [{"type": "heading", "level": 2, "text": "3.1 Chiffrement"}]},
+  {"op": "replace", "find": "v1.0", "replace": "v1.1"}
+]}
+```
+
+**3. Application en suivi des modifications, dans une copie :**
+
+```bash
+docx-agent edit conception.docx --spec corrections.json --track-changes -o conception_revue.docx
+```
+
+Dans Word, chaque correction apparaît barrée/soulignée et peut être acceptée ou refusée ; les commentaires apparaissent dans la marge.
+Seuls les mots modifiés sont touchés : la mise en forme du reste du paragraphe (gras, liens, champs, images), les styles, tableaux, images, en-têtes et pieds de page sont conservés.
+
+Opérations disponibles dans `edits` (identifiants = `[#n]` de `read --ids` ou champ `id` du JSON ; tous les numéros commencent à 0) :
+
+| Opération | Effet |
+|---|---|
+| `set_text` | réécrit un paragraphe ou titre (`item` pour un élément de liste ; `runs` pour imposer une mise en forme) |
+| `set_cell` | modifie une cellule (`row`, `col`) |
+| `insert_row` / `delete_row` | ajoute une ligne (copie la mise en forme de la ligne `row`, par défaut la dernière) / supprime une ligne |
+| `insert` | insère des blocs (même format que `create`) avant/après un bloc (`position`) |
+| `delete` | supprime un paragraphe, tableau, image, liste ou élément de liste |
+| `set_style` | change le style d'un paragraphe |
+| `comment` | ajoute un commentaire sur un bloc, ou sur un passage précis (`anchor`) |
+| `replace` | rechercher/remplacer dans tout le document, en-têtes et pieds de page compris |
+
+`"match": "texte"` peut remplacer `"block"` pour viser le premier bloc qui contient ce texte. Les identifiants font toujours référence au document tel qu'il a été lu, même si plusieurs corrections sont envoyées d'un coup.
+La lecture d'un document contenant des modifications suivies montre le texte comme si elles étaient acceptées, et indique le nombre de modifications en attente (`trackedChanges`) ainsi que les commentaires.
+
 ## Utilisation avec des agents IA
 
 ### Via MCP (recommandé)
 
-Outils exposés : `docx_read`, `docx_list_styles`, `docx_create`, `docx_append`, `docx_replace`, `docx_delete`, `docx_schema`.
+Outils exposés : `docx_read`, `docx_list_styles`, `docx_create`, `docx_append`, `docx_edit`, `docx_replace`, `docx_delete`, `docx_schema`.
 
 Claude Desktop (`claude_desktop_config.json`) ou tout client MCP :
 
@@ -149,7 +214,9 @@ Donnez à l'agent un outil « shell » et la sortie de `docx-agent schema` dans 
 
 - Formats `.docx` / `.dotx` uniquement (pas l'ancien `.doc` binaire).
 - Images : PNG, JPEG, GIF, BMP (pas SVG/WebP).
-- Non pris en charge en écriture : zones de texte, formes, graphiques Word natifs, commentaires, suivi des modifications, table des matières, notes de bas de page. Ces éléments sont **préservés** lors des modifications (`append`, `replace`, `delete`) mais ignorés à la lecture (hormis le texte des en-têtes et pieds de page).
+- Non pris en charge en écriture : zones de texte, formes, graphiques Word natifs, table des matières, notes de bas de page. Ces éléments sont **préservés** lors des modifications (`append`, `edit`, `replace`, `delete`) mais ignorés à la lecture (hormis le texte des en-têtes et pieds de page).
+- Les corrections ciblées (`edit`) portent sur le corps du document ; dans les en-têtes et pieds de page, seul `replace` est disponible.
+- `create --template` à partir d'un JSON relu entièrement perd les éléments ci-dessus : pour corriger un document, préférez `edit`.
 
 ## Développement
 

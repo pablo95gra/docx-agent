@@ -28,6 +28,30 @@ func readDoc(d *Doc, imagesDir string) *ReadResult {
 	r.loadNumbering()
 	res := &ReadResult{Properties: d.readProperties()}
 	res.Blocks = r.blocks(d.body())
+	for i := range res.Blocks {
+		id := i
+		res.Blocks[i].ID = &id
+	}
+	if d.comments != nil {
+		for _, c := range d.comments.Root().ChildrenNamed("comment") {
+			var lines []string
+			for _, p := range c.ChildrenNamed("p") {
+				lines = append(lines, r.paragraphText(p))
+			}
+			res.Comments = append(res.Comments, Comment{ID: c.Attr("id"), Author: c.Attr("author"),
+				Date: c.Attr("date"), Text: strings.Join(lines, "\n")})
+		}
+	}
+	for _, n := range d.doc.FindAll("ins") {
+		if n.Parent.Local() != "rPr" {
+			res.TrackedChanges++
+		}
+	}
+	for _, n := range d.doc.FindAll("del") {
+		if n.Parent.Local() != "rPr" {
+			res.TrackedChanges++
+		}
+	}
 	for _, rel := range d.rels.Root().ChildrenNamed("Relationship") {
 		t := rel.Attr("Type")
 		if strings.HasSuffix(t, "/header") || strings.HasSuffix(t, "/footer") {
@@ -150,10 +174,15 @@ func (r *reader) appendParagraph(out []Block, p *Node) []Block {
 			formatted = true
 		}
 	}
+	// paragraph removed with tracked changes: hide it (document shown as if accepted)
+	if ppr.Child("rPr").Child("del") != nil && text == "" && len(images) == 0 {
+		return out
+	}
 	// paragraph made only of images -> image blocks
 	if strings.TrimSpace(text) == "" && len(images) > 0 && len(images) == countImages(runs) {
 		for _, im := range images {
 			im.Align = align
+			im.nodes = []*Node{p}
 			out = append(out, im)
 		}
 		if pageBreak {
@@ -168,15 +197,16 @@ func (r *reader) appendParagraph(out []Block, p *Node) []Block {
 		}
 		if n := len(out); n > 0 && out[n-1].Type == "list" && out[n-1].Ordered == li.ordered && out[n-1].Media == li.numID {
 			out[n-1].Items = append(out[n-1].Items, item)
+			out[n-1].nodes = append(out[n-1].nodes, p)
 		} else {
-			out = append(out, Block{Type: "list", Ordered: li.ordered, Items: []ListItem{item}, Media: li.numID})
+			out = append(out, Block{Type: "list", Ordered: li.ordered, Items: []ListItem{item}, Media: li.numID, nodes: []*Node{p}})
 		}
 		if pageBreak {
 			out = append(out, Block{Type: "pagebreak"})
 		}
 		return out
 	}
-	b := Block{Type: "paragraph", Text: text, Style: styleID, Align: align}
+	b := Block{Type: "paragraph", Text: text, Style: styleID, Align: align, nodes: []*Node{p}}
 	if styleID != "" {
 		b.StyleName = r.d.styleName(styleID)
 		if m := headingRe.FindStringSubmatch(b.StyleName); m != nil {
@@ -407,7 +437,7 @@ func (r *reader) image(n *Node) *Block {
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func (r *reader) table(t *Node) Block {
-	b := Block{Type: "table"}
+	b := Block{Type: "table", nodes: []*Node{t}}
 	if s := t.Child("tblPr").Child("tblStyle").Val(); s != "" {
 		b.Style = s
 		b.StyleName = r.d.styleName(s)
@@ -417,6 +447,13 @@ func (r *reader) table(t *Node) Block {
 		b.Widths = append(b.Widths, round2(w/566.929))
 	}
 	rows := t.ChildrenNamed("tr")
+	var live []*Node
+	for _, tr := range rows {
+		if tr.Child("trPr").Child("del") == nil {
+			live = append(live, tr)
+		}
+	}
+	rows = live
 	for i, tr := range rows {
 		if i == 0 && tr.Child("trPr").Child("tblHeader") != nil {
 			b.Header = true
@@ -520,22 +557,29 @@ func cleanForOutput(blocks []Block) {
 
 // ---- Markdown / text rendering ----
 
-func toMarkdown(res *ReadResult) string {
+func toMarkdown(res *ReadResult, ids bool) string {
 	var b strings.Builder
 	if res.Properties != nil && res.Properties.Title != "" {
 		b.WriteString("<!-- title: " + res.Properties.Title + " -->\n\n")
 	}
-	writeMarkdownBlocks(&b, res.Blocks)
+	writeMarkdownBlocks(&b, res.Blocks, ids)
 	return strings.TrimRight(b.String(), "\n") + "\n"
 }
 
-func writeMarkdownBlocks(b *strings.Builder, blocks []Block) {
+func writeMarkdownBlocks(b *strings.Builder, blocks []Block, ids bool) {
 	for _, bl := range blocks {
+		tag := ""
+		if ids && bl.ID != nil {
+			tag = "[#" + strconv.Itoa(*bl.ID) + "] "
+			if bl.Type == "list" || bl.Type == "table" || bl.Type == "image" || bl.Type == "pagebreak" {
+				b.WriteString("[#" + strconv.Itoa(*bl.ID) + " " + bl.Type + "]\n")
+			}
+		}
 		switch bl.Type {
 		case "heading":
-			b.WriteString(strings.Repeat("#", maxInt(bl.Level, 1)) + " " + mdInline(bl.Text, bl.Runs) + "\n\n")
+			b.WriteString(strings.Repeat("#", maxInt(bl.Level, 1)) + " " + tag + mdInline(bl.Text, bl.Runs) + "\n\n")
 		case "paragraph":
-			s := mdInline(bl.Text, bl.Runs)
+			s := tag + mdInline(bl.Text, bl.Runs)
 			if strings.EqualFold(bl.StyleName, "Title") {
 				s = "# " + s
 			} else if strings.Contains(strings.ToLower(bl.StyleName), "quote") {
@@ -544,6 +588,9 @@ func writeMarkdownBlocks(b *strings.Builder, blocks []Block) {
 				s = strings.ReplaceAll(s, "\n", "  \n")
 			}
 			if strings.TrimSpace(s) == "" {
+				if tag != "" {
+					b.WriteString(tag + "(empty paragraph)\n\n")
+				}
 				continue
 			}
 			b.WriteString(s + "\n\n")
@@ -554,6 +601,9 @@ func writeMarkdownBlocks(b *strings.Builder, blocks []Block) {
 				marker := "-"
 				if bl.Ordered {
 					marker = strconv.Itoa(n) + "."
+				}
+				if ids {
+					marker += " [item " + strconv.Itoa(n-1) + "]"
 				}
 				b.WriteString(strings.Repeat("  ", it.Level) + marker + " " + mdInline(it.Text, it.Runs) + "\n")
 			}
@@ -628,9 +678,12 @@ func mdInline(text string, runs []Run) string {
 	return b.String()
 }
 
-func toText(res *ReadResult) string {
+func toText(res *ReadResult, ids bool) string {
 	var b strings.Builder
 	for _, bl := range res.Blocks {
+		if ids && bl.ID != nil {
+			b.WriteString("[#" + strconv.Itoa(*bl.ID) + "] ")
+		}
 		if bl.Type == "image" {
 			b.WriteString("[image: " + firstNonEmpty(bl.Alt, bl.Path, bl.Media) + "]\n")
 			continue
@@ -647,7 +700,7 @@ func toText(res *ReadResult) string {
 func mdCell(c Cell) string {
 	if len(c.Blocks) > 0 {
 		var b strings.Builder
-		writeMarkdownBlocks(&b, c.Blocks)
+		writeMarkdownBlocks(&b, c.Blocks, false)
 		return strings.TrimSpace(b.String())
 	}
 	if len(c.Runs) > 0 {

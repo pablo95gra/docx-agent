@@ -573,6 +573,9 @@ func (d *Doc) insertBlocks(spec *Spec, after *Node, before *Node) error {
 		}
 	}
 	body.InsertAt(idx, nodes...)
+	for _, n := range nodes {
+		d.markInsertedTree(n)
+	}
 	return nil
 }
 
