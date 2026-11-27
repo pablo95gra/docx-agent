@@ -4,6 +4,13 @@ on:
     branches: ["**"]
     tags: ["v*"]
   pull_request:
+  # Bouton "Run workflow" (onglet Actions) : compile et publie une Release.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version à publier (ex. v1.0.0)"
+        required: true
+        default: "v1.0.0"
 permissions:
   contents: write
 jobs:
@@ -18,13 +25,20 @@ jobs:
           go-version: "1.22"
       - run: go vet ./...
       - run: go test ./...
-      - run: ./build.sh
+      - name: Build
+        run: ./build.sh
+        env:
+          VERSION: ${{ inputs.version || (startsWith(github.ref, 'refs/tags/') && github.ref_name || '') }}
       - uses: actions/upload-artifact@v4
         with:
           name: docx-agent-binaries
           path: dist/*
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.version || github.ref_name }}
+          name: docx-agent ${{ inputs.version || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
           files: dist/*

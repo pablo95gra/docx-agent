@@ -226,6 +226,10 @@ go vet ./...
 ./build.sh
 ```
 
-La CI GitHub (`.github/workflows/ci.yml`) teste et compile à chaque push, et publie les binaires dans une *Release* à chaque tag `v*` (ex. `git tag v1.0.0 && git push --tags`).
+La CI GitHub (`.github/workflows/ci.yml`) teste et compile à chaque push (binaires disponibles dans les *artifacts* de l'exécution).
+
+Pour publier une version avec les binaires dans **Releases** :
+- dans GitHub : onglet **Actions** → workflow **ci** → **Run workflow**, saisir la version (ex. `v1.0.0`) ;
+- ou en ligne de commande : `git tag v1.0.0 && git push origin v1.0.0`.
 
 Licence : MIT.
